@@ -1,0 +1,77 @@
+# 20장: 헬피-옵스 — 알람을 받아 지표와 로그를 읽고 보고서를 쓰는 당직 에이전트. 읽기만 한다
+apiVersion: v1
+kind: ServiceAccount                   # 헬피-옵스의 사원증(쿠버네티스 안의 신분)
+metadata:
+  name: helpy-ops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role                             # 이 네임스페이스에서 할 수 있는 일의 목록
+metadata:
+  name: helpy-ops-read
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]             # Pod 보기
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]                     # 로그 읽기. 그 밖의 것(지우기·바꾸기·명령 실행)은 적지 않았다 = 못 한다
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding                      # 사원증에 그 목록을 묶는다
+metadata:
+  name: helpy-ops-read
+subjects:
+  - kind: ServiceAccount
+    name: helpy-ops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: helpy-ops-read
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helpy-ops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: helpy-ops
+  template:
+    metadata:
+      labels:
+        app: helpy-ops
+    spec:
+      serviceAccountName: helpy-ops    # 이 Pod는 helpy-ops 사원증으로 쿠버네티스 API에 들어간다
+      containers:
+        - name: helpy-ops
+          image: helpy-ops:1.0.0
+          ports:
+            - containerPort: 8000
+          env:
+            - name: ANTHROPIC_BASE_URL
+              value: http://fake-claude:9000   # 연습 모드. 진짜 Claude를 쓸 때는 이 줄을 지운다
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:            # 헬피와 같은 금고의 키
+                  name: helpy-secret
+                  key: ANTHROPIC_API_KEY
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helpy-ops
+spec:
+  selector:
+    app: helpy-ops
+  ports:
+    - port: 80
+      targetPort: 8000

@@ -1,0 +1,26 @@
+# 19장: GitHub Actions의 평가 관문에서 쓰는 배치도. 헬피·Redis·가짜 Claude를 한 번에 띄운다
+# 실행: docker compose up -d --build --wait   (6장의 compose와 같은 모양)
+services:
+  helpy:
+    build: ./helpy
+    ports:
+      - "8000:8000"
+    environment:
+      ANTHROPIC_API_KEY: practice                 # 연습 모드라 진짜 키가 필요 없다
+      ANTHROPIC_BASE_URL: http://fake-claude:9000
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+      fake-claude:
+        condition: service_started
+
+  redis:
+    image: redis:8.10.3-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 10
+
+  fake-claude:
+    build: ./fake_claude                          # 18장의 가짜 Claude 1.2.0 (기본값이면 평소처럼 답한다)

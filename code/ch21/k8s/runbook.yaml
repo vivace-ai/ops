@@ -1,0 +1,78 @@
+# 21장: 헬피 런북 실행기와 승인 창구 — 사람이 승인한 런북만, 적힌 명령만 실행한다
+apiVersion: v1
+kind: ServiceAccount                   # 실행기의 사원증. 헬피-옵스의 것과 다르다
+metadata:
+  name: helpy-runbook
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: helpy-runbook
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get"]                     # kubectl exec deploy/redis 가 Deployment를 읽고
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]                    # 그 Pod를 찾는다
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]           # Pod 안에서 명령 실행(새 kubectl은 get, 예전 방식은 create)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: helpy-runbook
+subjects:
+  - kind: ServiceAccount
+    name: helpy-runbook
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: helpy-runbook
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helpy-runbook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: helpy-runbook
+  template:
+    metadata:
+      labels:
+        app: helpy-runbook
+    spec:
+      serviceAccountName: helpy-runbook
+      containers:
+        - name: helpy-runbook
+          image: helpy-runbook:1.0.0
+          ports:
+            - containerPort: 8000
+          env:
+            - name: APPROVER_TOKEN       # 승인 암호. 헬피-옵스의 Pod에는 넣지 않는다
+              valueFrom:
+                secretKeyRef:
+                  name: runbook-approver
+                  key: token
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helpy-runbook
+spec:
+  selector:
+    app: helpy-runbook
+  ports:
+    - port: 80
+      targetPort: 8000

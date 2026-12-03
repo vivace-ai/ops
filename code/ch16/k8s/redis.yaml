@@ -1,0 +1,35 @@
+# 14장(15장도 그대로): 헬피 모두가 함께 쓰는 Redis 하나 (13장 + 준비 검진)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:8.10.3-alpine
+          ports:
+            - containerPort: 6379
+          readinessProbe:                # 대답할 준비가 됐나 (redis-cli ping → PONG)
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379

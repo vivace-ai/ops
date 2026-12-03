@@ -1,0 +1,27 @@
+# 14장: 1층 안내 데스크(Gateway)와 안내 규칙(HTTPRoute)
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: helpy-gateway
+spec:
+  gatewayClassName: cloud-provider-kind      # 이 클러스터에서 입구를 만들어 주는 쪽
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: helpy
+spec:
+  parentRefs:
+    - name: helpy-gateway                    # 위의 안내 데스크에 붙는 규칙
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /                         # 모든 길을
+      backendRefs:
+        - name: helpy                        # Service helpy의
+          port: 80                           # 80번으로

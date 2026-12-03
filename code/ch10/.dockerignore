@@ -1,0 +1,10 @@
+# 이미지에 넣지 않을 것
+.env
+.venv/
+__pycache__/
+*.pyc
+.git/
+Dockerfile
+.dockerignore
+Dockerfile.*
+compose.yaml

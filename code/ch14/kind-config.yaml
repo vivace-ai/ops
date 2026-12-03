@@ -1,0 +1,8 @@
+# 13·14장: 내 노트북의 쿠버네티스 클러스터 설계도. 실행: kind create cluster --config kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: helpy
+nodes:
+  - role: control-plane    # 본부 (12장의 컨트롤 플레인)
+  - role: worker           # 2층
+  - role: worker           # 3층

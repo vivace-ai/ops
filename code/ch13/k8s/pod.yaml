@@ -1,0 +1,13 @@
+# 13장: 헬피 Pod 하나만 손으로 띄워 보기 (아직 근무표 없음)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: helpy-alone
+  labels:
+    app: helpy-alone
+spec:
+  containers:
+    - name: helpy
+      image: helpy:3.0.0
+      ports:
+        - containerPort: 8000

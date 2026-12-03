@@ -1,0 +1,7 @@
+# 14장 실험: ConfigMap 값에 따옴표를 빼먹으면 (일부러 틀린 예)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oops-number
+data:
+  HELPY_MAX_CALLS: 8

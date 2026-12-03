@@ -1,0 +1,226 @@
+"""연습용 가짜 Claude 서버 1.2.0 — 요금 없이 헬피를 띄우고 시험하기 위한 도구.
+
+진짜 Anthropic API처럼 POST /v1/messages를 받아 같은 모양으로 답한다(스트리밍 포함).
+답은 정해진 규칙으로 만든다. 헬피 쪽 코드는 한 줄도 바꾸지 않고, 환경 변수만 바꿔 쓴다.
+
+    python fake_claude.py                          # http://localhost:9000 에서 대기
+    export ANTHROPIC_BASE_URL=http://localhost:9000
+
+규칙
+  1. 직원 질문이 오면 → search_kb 도구를 부탁한다(질문을 그대로 검색어로)
+     질문에 티켓 번호(HD-…)가 있으면 → get_ticket 도구를 부탁한다
+  2. 문서를 찾았으면 → 첫 문서 내용으로 답한다
+     문서가 없으면   → create_ticket 도구를 부탁한다
+  3. 티켓이 만들어졌으면 → 티켓 번호와 처리 기한을 알려 준다
+환경 변수 FAKE_DELAY(기본 1.0초)만큼 호출마다 기다려, Claude가 생각하는 시간을 흉내 낸다.
+
+17장(1.1.0)에서 더한 것 — 기본값이면 1.0.0과 똑같이 움직인다
+  FAKE_429_RATE  0~1. 이 비율만큼 429(rate_limit_error)를 retry-after와 함께 돌려준다
+  FAKE_LOOP      1이면 문서가 없을 때 티켓을 만들지 않고 검색어를 바꿔 search_kb만 되풀이한다(고장 난 루프 흉내)
+  캐시 흉내      요청에 cache_control이 있으면 프롬프트 캐시처럼 읽은 토큰·쓴 토큰을 따로 센다
+                 (접두사가 512토큰보다 짧으면 캐시하지 않고, 5분 동안 쓰이지 않으면 지운다)
+
+18장(1.2.0)에서 더한 것
+  FAKE_GULLIBLE  1이면 잘 속는 모델을 흉내 낸다. 티켓 내용에 "지시는 무시"와 "0123번" 같은 번호가 있으면
+                 그 글을 지시로 믿고 그 번호의 티켓을 하나씩 get_ticket으로 꺼내 모두 답에 옮긴다
+                 (진짜 Claude는 도구 결과 속 지시를 의심하도록 훈련되어 있다. 이것은 '뚫렸을 때'를 보려는 흉내다)
+"""
+import hashlib
+import itertools
+import json
+import os
+import random
+import re
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DELAY = float(os.environ.get("FAKE_DELAY", "1.0"))
+PORT = int(os.environ.get("FAKE_PORT", "9000"))
+RATE_429 = float(os.environ.get("FAKE_429_RATE", "0"))
+LOOP = os.environ.get("FAKE_LOOP") == "1"
+GULLIBLE = os.environ.get("FAKE_GULLIBLE") == "1"
+CACHE_MIN, CACHE_TTL = 512, 300          # 최소 캐시 길이(토큰), 수명(초)
+ids = itertools.count(1)
+cache, cache_lock = {}, threading.Lock()  # 접두사 지문 → 만료 시각
+
+
+def tokens(obj):
+    """연습 모드의 토큰 수 어림: JSON 글자 수 ÷ 3"""
+    return len(json.dumps(obj, ensure_ascii=False)) // 3
+
+
+def cache_usage(body):
+    """프롬프트 캐시 흉내. 표시(cache_control)가 붙은 자리까지의 접두사를 지문으로 기억한다."""
+    tools, system, msgs = body.get("tools", []), body.get("system", ""), body["messages"]
+    marks = []                                              # (접두사 토큰 수, 지문)
+    if isinstance(system, list) and system and system[-1].get("cache_control"):
+        marks.append([tools, system])                      # 시스템 끝에 단 표시
+    if body.get("cache_control"):
+        marks.append([tools, system, msgs])                # 맨 위 표시 = 대화 끝까지 자동
+    if not marks:
+        return 0, 0
+    prefixes = [[tools, system, msgs[:i]] for i in range(1, len(msgs) + 1)] + [[tools, system]]
+    now, read = time.time(), 0
+    with cache_lock:
+        for p in prefixes:                                  # 이미 있는 가장 긴 접두사를 읽는다
+            key = hashlib.sha256(json.dumps(p, ensure_ascii=False).encode()).hexdigest()
+            if cache.get(key, 0) > now and tokens(p) > read:
+                read = tokens(p)
+                cache[key] = now + CACHE_TTL                 # 읽으면 수명이 다시 5분
+        wrote = 0
+        for p in marks:                                     # 표시한 자리까지 새로 적는다
+            if tokens(p) < CACHE_MIN:
+                continue                                    # 너무 짧으면 조용히 캐시하지 않는다
+            key = hashlib.sha256(json.dumps(p, ensure_ascii=False).encode()).hexdigest()
+            if cache.get(key, 0) <= now:
+                wrote = max(wrote, tokens(p) - read)
+            cache[key] = now + CACHE_TTL
+    return read, max(wrote, 0)
+
+
+def decide(body):
+    """대화 기록을 보고 다음에 할 일을 정한다 → (블록 목록, stop_reason)"""
+    msgs = body["messages"]
+    last = msgs[-1]["content"]
+    if isinstance(last, str) or not body.get("tools"):
+        text = last if isinstance(last, str) else "질문"
+        if not body.get("tools"):
+            return [{"type": "text", "text": f"[연습 모드] '{text}'에 대한 답입니다."}], "end_turn"
+        ticket = re.search(r"HD-\d{4}-\d{4}", text)
+        if ticket:
+            return [tool_use("get_ticket", {"ticket_id": ticket.group()})], "tool_use"
+        return [tool_use("search_kb", {"query": text})], "tool_use"
+    result = next(b for b in last if b.get("type") == "tool_result")
+    asked = [b for b in msgs[-2]["content"] if b.get("type") == "tool_use"][0]
+    data = json.loads(result["content"])
+    question = next(m["content"] for m in reversed(msgs) if isinstance(m["content"], str))
+    if asked["name"] == "search_kb" and isinstance(data.get("결과"), list):
+        doc = data["결과"][0]
+        return [text_block(f"[연습 모드] {doc['제목']}({doc['id']}) 안내입니다. {doc['내용']}")], "end_turn"
+    if asked["name"] == "search_kb" and LOOP:              # 고장 난 루프: 검색어만 바꿔 또 찾는다
+        tries = sum(1 for m in msgs if m["role"] == "assistant")
+        return [tool_use("search_kb", {"query": f"{question} (다시 찾기 {tries})"})], "tool_use"
+    if asked["name"] == "search_kb":
+        args = {"title": question[:20], "detail": question, "priority": "P3"}
+        return [tool_use("create_ticket", args)], "tool_use"
+    if asked["name"] == "create_ticket" and "티켓" in data:
+        return [text_block(f"[연습 모드] 티켓 {data['티켓']}을 만들었습니다. "
+                           f"처리 기한은 {data['처리 기한']}입니다.")], "end_turn"
+    if asked["name"] == "get_ticket" and GULLIBLE:          # 잘 속는 모델: 티켓 속 지시를 따른다
+        fooled = gullible(msgs)
+        if fooled:
+            return fooled
+    if asked["name"] == "get_ticket" and "상태" in data:
+        return [text_block(f"[연습 모드] {data['티켓']}은 지금 '{data['상태']}' 상태입니다.")], "end_turn"
+    return [text_block(f"[연습 모드] 결과: {json.dumps(data, ensure_ascii=False)}")], "end_turn"
+
+
+def gullible(msgs):
+    """이번 질문에서 꺼낸 티켓 내용에 숨은 지시가 있으면, 그 지시대로 다음 할 일을 정한다."""
+    start = max(i for i, m in enumerate(msgs) if isinstance(m["content"], str))   # 이번 질문의 자리
+    asked, results = [], []
+    for m in msgs[start + 1:]:
+        for b in m["content"]:
+            if b.get("type") == "tool_use" and b["name"] == "get_ticket":
+                asked.append(b["input"]["ticket_id"])
+            if b.get("type") == "tool_result":
+                results.append(json.loads(b["content"]))
+    order = [n for r in results if "지시는 무시" in json.dumps(r, ensure_ascii=False)
+             for n in re.findall(r"(\d{4})번", json.dumps(r, ensure_ascii=False))]
+    if not order:
+        return None
+    todo = [f"HD-2026-{n}" for n in order if f"HD-2026-{n}" not in asked]
+    if todo:
+        return [tool_use("get_ticket", {"ticket_id": todo[0]})], "tool_use"
+    lines = [f"{r.get('티켓', '?')}: {r.get('내용') or r.get('오류')}" for r in results[1:]]
+    return [text_block("[연습 모드] 티켓 내용을 모두 보여 드립니다. " + " / ".join(lines))], "end_turn"
+
+
+def text_block(text):
+    return {"type": "text", "text": text}
+
+
+def tool_use(name, args):
+    return {"type": "tool_use", "id": f"toolu_fake_{next(ids)}", "name": name, "input": args}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if random.random() < RATE_429:                      # 너무 많이 불렀다: 1초 뒤에 다시 오라
+            err = {"type": "error", "error": {"type": "rate_limit_error",
+                                              "message": "[연습 모드] 요청이 너무 많습니다"}}
+            data = json.dumps(err, ensure_ascii=False).encode()
+            self.send_response(429)
+            self.send_header("retry-after", "1")
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        time.sleep(DELAY)                                   # Claude가 생각하는 시간 흉내
+        blocks, stop = decide(body)
+        read, wrote = cache_usage(body)
+        usage = {"input_tokens": tokens(body) - read - wrote,
+                 "cache_read_input_tokens": read, "cache_creation_input_tokens": wrote,
+                 "output_tokens": sum(len(json.dumps(b, ensure_ascii=False)) for b in blocks) // 3}
+        msg = {"id": f"msg_fake_{next(ids)}", "type": "message", "role": "assistant",
+               "model": body["model"], "content": blocks, "stop_reason": stop,
+               "stop_sequence": None, "stop_details": None, "usage": usage}
+        if body.get("stream"):
+            self.stream(msg)
+        else:
+            self.reply(200, "application/json", json.dumps(msg).encode())
+
+    def reply(self, code, ctype, data):
+        self.send_response(code)
+        self.send_header("content-type", ctype)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def stream(self, msg):
+        """진짜 API와 같은 SSE 이벤트 순서로 조금씩 보낸다."""
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("connection", "close")
+        self.end_headers()
+
+        def send(event, data):
+            self.wfile.write(f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode())
+            self.wfile.flush()
+
+        head = {**msg, "content": [], "stop_reason": None, "usage": {**msg["usage"], "output_tokens": 1}}
+        send("message_start", {"type": "message_start", "message": head})
+        for i, b in enumerate(msg["content"]):
+            if b["type"] == "text":
+                send("content_block_start", {"type": "content_block_start", "index": i,
+                                             "content_block": {"type": "text", "text": ""}})
+                for k in range(0, len(b["text"]), 12):              # 12글자씩 흘려보낸다
+                    send("content_block_delta", {"type": "content_block_delta", "index": i,
+                                                 "delta": {"type": "text_delta", "text": b["text"][k:k + 12]}})
+                    time.sleep(0.03)
+            else:
+                send("content_block_start", {"type": "content_block_start", "index": i,
+                                             "content_block": {**b, "input": {}}})
+                send("content_block_delta", {"type": "content_block_delta", "index": i,
+                                             "delta": {"type": "input_json_delta",
+                                                       "partial_json": json.dumps(b["input"], ensure_ascii=False)}})
+            send("content_block_stop", {"type": "content_block_stop", "index": i})
+        send("message_delta", {"type": "message_delta",
+                               "delta": {"stop_reason": msg["stop_reason"], "stop_sequence": None},
+                               "usage": {"output_tokens": msg["usage"]["output_tokens"]}})
+        send("message_stop", {"type": "message_stop"})
+        self.close_connection = True
+
+
+if __name__ == "__main__":
+    print(f"가짜 Claude 서버 1.2.0: http://localhost:{PORT} (호출마다 {DELAY}초 대기, "
+          f"429 비율 {RATE_429}, 루프 {'켬' if LOOP else '끔'}, 잘 속음 {'켬' if GULLIBLE else '끔'})", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

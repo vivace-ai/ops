@@ -1,0 +1,89 @@
+# 16장: Prometheus — 지표(상황판 숫자)를 15초마다 가져와 시간 순으로 쌓아 두는 곳
+# 17장: 알람 규칙 네 개(helpy-rules.yml)를 더했다. 18장: 인젝션 의심 알람 하나를 더했다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s       # 알람 규칙을 15초마다 따져 본다
+    rule_files: [helpy-rules.yml]
+    scrape_configs:
+      - job_name: otel-collector     # Collector가 펼쳐 둔 헬피의 지표를 가져온다
+        honor_labels: true           # 헬피 쪽에서 붙인 job·instance 이름을 그대로 쓴다
+        static_configs:
+          - targets: ["otel-collector:8889"]
+  helpy-rules.yml: |
+    groups:
+      - name: helpy
+        rules:
+          - alert: HelpyCostBurn             # 돈이 빨리 탄다
+            expr: sum(rate(helpy_claude_cost_total[5m])) * 3600 > 100
+            for: 2m
+            annotations:
+              summary: "Claude 요금이 시간당 100달러 넘는 속도로 나가고 있다"
+          - alert: HelpyAgentLoop            # 답 하나에 Claude를 너무 많이 부른다
+            expr: >
+              sum(rate(gen_ai_invoke_agent_inference_calls_sum[5m]))
+              / sum(rate(gen_ai_invoke_agent_inference_calls_count[5m])) > 5
+            for: 2m
+            annotations:
+              summary: "답 하나에 Claude를 평균 5번 넘게 부른다 (평소 2~3번)"
+          - alert: HelpyGivingUp             # 답하지 못하고 멈춘 비율
+            expr: >
+              sum(rate(helpy_answers_total{outcome!="answered"}[5m]))
+              / sum(rate(helpy_answers_total[5m])) > 0.1
+            for: 2m
+            annotations:
+              summary: "답의 10% 넘게 상한에 걸려 멈췄다"
+          - alert: HelpyRateLimited          # Claude가 429로 막는다
+            expr: >
+              sum(rate(helpy_claude_responses_total{http_response_status_code="429"}[5m]))
+              / sum(rate(helpy_claude_responses_total[5m])) > 0.1
+            for: 2m
+            annotations:
+              summary: "Claude 응답의 10% 넘게 429다"
+          - alert: HelpyInjectionSuspected   # 18장: 인젝션 문구가 보였다
+            expr: sum(increase(helpy_injection_suspected_total[10m])) > 0
+            annotations:
+              summary: "최근 10분 안에 인젝션으로 보이는 글이 들어왔다 (감사 기록을 볼 것)"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: prometheus}
+  template:
+    metadata:
+      labels: {app: prometheus}
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.16.0
+          args: ["--config.file=/etc/prometheus/prometheus.yml"]
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/prometheus
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: conf
+          configMap:
+            name: prometheus
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector: {app: prometheus}
+  ports:
+    - port: 9090

@@ -1,0 +1,16 @@
+# 이 폴더에는 원고·그림·빌드 도구도 있지만, 저장소에는 예제 코드만 올린다.
+# 맨 위 단계의 모든 것을 빼고, 올릴 것만 다시 넣는다.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/code/
+
+# 실행하면 생기는 파일과 비밀
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+cdk.out/
+node_modules/

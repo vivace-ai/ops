@@ -1,0 +1,69 @@
+# 15.3절: 14장의 근무표에서 replicas 줄만 뺐다 (인원수는 HPA가 정한다)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helpy
+spec:
+  selector:
+    matchLabels:
+      app: helpy
+  template:
+    metadata:
+      labels:
+        app: helpy
+    spec:
+      containers:
+        - name: helpy
+          image: helpy:3.0.0
+          ports:
+            - containerPort: 8000
+          envFrom:                         # 쪽지와 금고의 값을 모두 환경 변수로
+            - configMapRef:
+                name: helpy-config
+            - secretRef:
+                name: helpy-secret
+          volumeMounts:                    # 안내 문서 파일을 /app/kb에 끼운다
+            - name: kb
+              mountPath: /app/kb
+              readOnly: true
+          resources:
+            requests:                      # 자리 배정에 쓰는 약속
+              cpu: 100m
+              memory: 128Mi
+            limits:                        # 넘으면 안 되는 상한
+              cpu: 500m
+              memory: 256Mi
+          startupProbe:                    # 켜질 때까지 (최대 2초 × 15번 = 30초)
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 2
+            failureThreshold: 15
+          readinessProbe:                  # 손님 받을 준비가 됐나 (아니면 Service 명단에서 뺀다)
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:                   # 살아 있나 (아니면 컨테이너를 다시 켠다)
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: kb
+          configMap:
+            name: helpy-kb
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helpy
+spec:
+  selector:
+    app: helpy
+  ports:
+    - port: 80
+      targetPort: 8000

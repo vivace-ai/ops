@@ -1,0 +1,28 @@
+# 21장: redis_exporter — Redis의 상태(INFO)를 Prometheus가 읽을 지표로 펼쳐 준다. Redis Pod는 건드리지 않는다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: redis-exporter}
+  template:
+    metadata:
+      labels: {app: redis-exporter}
+    spec:
+      containers:
+        - name: redis-exporter
+          image: oliver006/redis_exporter:v1.97.0
+          args: ["--redis.addr=redis://redis:6379"]
+          ports:
+            - containerPort: 9121
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-exporter
+spec:
+  selector: {app: redis-exporter}
+  ports:
+    - port: 9121

@@ -1,0 +1,53 @@
+# 14장(15장도 그대로): 헬피 모두가 함께 쓰는 Redis 하나 (13장 + 준비 검진)
+# 20장: 다시 떠도 티켓을 잃지 않게 AOF(쓰기 기록 파일)를 켜고 /data에 디스크를 붙였다.
+#       실습의 디스크는 256MiB짜리 작은 디스크를 메모리(tmpfs)로 흉내 낸 것이다(진짜 서비스라면 PVC·EBS).
+#       AOF가 커지면 저절로 줄이는 '다시 쓰기'(rewrite)는 '그때 잠깐 느려진다'며 꺼 두었다 → 이 장의 사건
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:8.10.3-alpine
+          args:
+            - --appendonly
+            - "yes"                          # 쓰기 명령을 /data의 AOF 파일에 차례로 적는다
+            - --auto-aof-rewrite-percentage
+            - "0"                            # 0 = AOF가 커져도 저절로 줄이지(다시 쓰지) 않는다 ← 사건의 씨앗
+            - --save
+            - ""                             # RDB 스냅숏은 찍지 않는다. 디스크 기록은 AOF 하나로
+          ports:
+            - containerPort: 6379
+          readinessProbe:                # 대답할 준비가 됐나 (redis-cli ping → PONG)
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 2
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            medium: Memory                 # 실습용: 메모리에 만든 디스크(tmpfs)
+            sizeLimit: 256Mi               # 크기 256MiB(약 268MB)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379

@@ -1,0 +1,31 @@
+# 13~16장의 연습용 가짜 Claude(3장) — 17장에서 1.1.0(429·캐시·루프 흉내)으로 올렸다. 진짜 Claude를 쓸 때는 띄우지 않는다
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-claude
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-claude
+  template:
+    metadata:
+      labels:
+        app: fake-claude
+    spec:
+      containers:
+        - name: fake-claude
+          image: helpy-fake-claude:1.1.0
+          ports:
+            - containerPort: 9000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-claude
+spec:
+  selector:
+    app: fake-claude
+  ports:
+    - port: 9000
+      targetPort: 9000

@@ -1,0 +1,14 @@
+# 14장 + 16장: 헬피의 설정 쪽지(ConfigMap). 16장에서 OpenTelemetry 설정 네 줄을 더했다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: helpy-config
+data:
+  HELPY_MODEL: claude-opus-5-5
+  HELPY_MAX_CALLS: "8"                       # 값은 모두 글자로 적는다
+  REDIS_URL: redis://redis:6379/0
+  ANTHROPIC_BASE_URL: http://fake-claude:9000   # 연습 모드. 진짜 Claude를 쓸 때는 이 줄을 지운다
+  OTEL_SERVICE_NAME: helpy                              # 추적과 지표에 붙는 서비스 이름
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318   # 보낼 곳 (Collector)
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"                 # 지표를 15초(15000ms)마다 보낸다
+  OTEL_SEMCONV_STABILITY_OPT_IN: http                  # 웹 요청 지표를 새 이름(http.server.request.duration)으로

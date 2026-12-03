@@ -1,0 +1,4 @@
+anthropic==2.12.0
+fastapi==0.165.0
+uvicorn==0.54.0
+httpx2==2.16.2                # anthropic SDK도 쓰는 HTTP 도구. 쿠버네티스·Prometheus를 부를 때 쓴다

@@ -1,0 +1,73 @@
+# 16장: OpenTelemetry Collector — 헬피가 보낸 추적과 지표를 받아 Jaeger와 Prometheus로 나눠 보낸다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector
+data:
+  config.yaml: |
+    receivers:
+      otlp:                          # 헬피가 보내는 곳 (OTLP, HTTP 4318번)
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      batch: {}                      # 조금씩 모아서 보낸다
+    exporters:
+      otlp_grpc/jaeger:              # 추적은 Jaeger로
+        endpoint: jaeger:4317
+        tls:
+          insecure: true
+      prometheus:                    # 지표는 Prometheus가 가져가게 8889번에 펼쳐 둔다
+        endpoint: 0.0.0.0:8889
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlp_grpc/jaeger]
+        metrics:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [prometheus]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: otel-collector}
+  template:
+    metadata:
+      labels: {app: otel-collector}
+    spec:
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.165.0
+          args: ["--config=/conf/config.yaml"]
+          ports:
+            - containerPort: 4318
+            - containerPort: 8889
+          volumeMounts:
+            - name: conf
+              mountPath: /conf
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: conf
+          configMap:
+            name: otel-collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+spec:
+  selector: {app: otel-collector}
+  ports:
+    - name: otlp-http
+      port: 4318
+    - name: metrics
+      port: 8889

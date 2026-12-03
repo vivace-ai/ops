@@ -1,0 +1,19 @@
+# 15장: 헬피 자동 확장(HPA) — CPU 사용률을 기준으로 3~10개
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: helpy
+spec:
+  scaleTargetRef:                  # 누구의 숫자를 바꿀까
+    apiVersion: apps/v1
+    kind: Deployment
+    name: helpy
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60   # requests(100m)의 60% = 60m를 넘으면 늘린다

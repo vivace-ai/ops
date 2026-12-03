@@ -1,0 +1,15 @@
+# 15장: EKS 맛보기 설계도. 실행: eksctl create cluster -f cluster.yaml  (요금이 붙는다 — 끝나면 바로 지운다)
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: helpy
+  region: ap-southeast-2         # 시드니 (8장)
+  version: "1.37"
+  tags:
+    project: helpy
+managedNodeGroups:
+  - name: helpy-small
+    instanceType: t4g.small      # arm64(Graviton) · CPU 2개 · 메모리 2GB · 프리 티어 대상
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 2

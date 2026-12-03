@@ -1,0 +1,12 @@
+# 14장 실험: 노드에 없는 만큼 CPU를 약속해 달라고 하면 (일부러 틀린 예)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: oops-pending
+spec:
+  containers:
+    - name: helpy
+      image: helpy:3.0.0
+      resources:
+        requests:
+          cpu: "20"                    # CPU 20개

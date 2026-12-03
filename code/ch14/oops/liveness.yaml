@@ -1,0 +1,15 @@
+# 14장 실험: 살아 있나 검진을 엉뚱한 포트에 달면 (일부러 틀린 예)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: oops-liveness
+spec:
+  containers:
+    - name: helpy
+      image: helpy:3.0.0
+      livenessProbe:
+        httpGet:
+          path: /health
+          port: 9999                   # 헬피의 창구는 8000인데
+        periodSeconds: 10
+        failureThreshold: 3

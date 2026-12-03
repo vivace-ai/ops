@@ -1,0 +1,42 @@
+{
+  "family": "helpy",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "runtimePlatform": {"cpuArchitecture": "X86_64", "operatingSystemFamily": "LINUX"},
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/helpy-execution-role",
+  "taskRoleArn": "arn:aws:iam::ACCOUNT_ID:role/helpy-task-role",
+  "containerDefinitions": [
+    {
+      "name": "helpy",
+      "image": "ACCOUNT_ID.dkr.ecr.ap-southeast-2.amazonaws.com/helpy:2.0.0",
+      "essential": true,
+      "portMappings": [{"containerPort": 8000}],
+      "environment": [
+        {"name": "REDIS_URL", "value": "redis://localhost:6379/0"},
+        {"name": "ANTHROPIC_BASE_URL", "value": "http://localhost:9000"}
+      ],
+      "secrets": [{"name": "ANTHROPIC_API_KEY", "valueFrom": "SECRET_ARN"}],
+      "dependsOn": [{"containerName": "redis", "condition": "HEALTHY"},
+                    {"containerName": "fake-claude", "condition": "START"}],
+      "logConfiguration": {"logDriver": "awslogs", "options": {
+        "awslogs-group": "/ecs/helpy", "awslogs-region": "ap-southeast-2", "awslogs-stream-prefix": "helpy"}}
+    },
+    {
+      "name": "redis",
+      "image": "public.ecr.aws/docker/library/redis:8.10.3-alpine",
+      "essential": true,
+      "healthCheck": {"command": ["CMD", "redis-cli", "ping"], "interval": 5, "timeout": 3, "retries": 5},
+      "logConfiguration": {"logDriver": "awslogs", "options": {
+        "awslogs-group": "/ecs/helpy", "awslogs-region": "ap-southeast-2", "awslogs-stream-prefix": "redis"}}
+    },
+    {
+      "name": "fake-claude",
+      "image": "ACCOUNT_ID.dkr.ecr.ap-southeast-2.amazonaws.com/helpy-fake-claude:1.0.0",
+      "essential": true,
+      "logConfiguration": {"logDriver": "awslogs", "options": {
+        "awslogs-group": "/ecs/helpy", "awslogs-region": "ap-southeast-2", "awslogs-stream-prefix": "fake-claude"}}
+    }
+  ]
+}

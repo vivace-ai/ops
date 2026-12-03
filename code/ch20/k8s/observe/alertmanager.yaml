@@ -1,0 +1,53 @@
+# 20장: Alertmanager — Prometheus가 울린 알람을 받아, 정한 곳(헬피-옵스)으로 보낸다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager
+data:
+  alertmanager.yml: |
+    route:
+      receiver: helpy-ops
+      group_by: [alertname]          # 같은 이름의 알람은 한 통으로 묶는다
+      group_wait: 10s                # 처음 울리면 10초 기다렸다가(같이 울릴 것을 모아) 보낸다
+      group_interval: 1m             # 묶음에 바뀐 것(새 알람·그친 알람)이 있으면 1분마다 알린다
+      repeat_interval: 1h            # 계속 울리고 있으면 1시간마다 다시 알린다
+    receivers:
+      - name: helpy-ops
+        webhook_configs:
+          - url: http://helpy-ops/alert
+            send_resolved: true      # 알람이 그치면 그쳤다고도 알린다
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: alertmanager}
+  template:
+    metadata:
+      labels: {app: alertmanager}
+    spec:
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.35.0
+          args: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+          ports:
+            - containerPort: 9093
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/alertmanager
+      volumes:
+        - name: conf
+          configMap:
+            name: alertmanager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+spec:
+  selector: {app: alertmanager}
+  ports:
+    - port: 9093

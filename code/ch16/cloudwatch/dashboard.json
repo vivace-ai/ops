@@ -1,0 +1,14 @@
+{
+  "widgets": [
+    {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6,
+     "properties": {"title": "답 느린 5% (초)", "region": "ap-southeast-2", "period": 60, "stat": "Maximum",
+                    "metrics": [["Helpy", "AnswerP95"]],
+                    "annotations": {"horizontal": [{"label": "알람 기준 8초", "value": 8}]}}},
+    {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6,
+     "properties": {"title": "Claude 호출 평균 (초)", "region": "ap-southeast-2", "period": 60, "stat": "Average",
+                    "metrics": [["Helpy", "ClaudeAverage"]]}},
+    {"type": "metric", "x": 0, "y": 6, "width": 24, "height": 6,
+     "properties": {"title": "초당 답", "region": "ap-southeast-2", "period": 60, "stat": "Average",
+                    "metrics": [["Helpy", "AnswersPerSecond"]]}}
+  ]
+}

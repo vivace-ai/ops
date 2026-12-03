@@ -1,0 +1,12 @@
+# 14장 실험: 메모리 상한을 헬피에게 너무 작게 주면 (일부러 틀린 예)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: oops-oom
+spec:
+  containers:
+    - name: helpy
+      image: helpy:3.0.0
+      resources:
+        limits:
+          memory: 48Mi                 # 헬피는 100MiB쯤 쓴다

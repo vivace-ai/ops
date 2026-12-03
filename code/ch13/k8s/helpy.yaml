@@ -1,0 +1,38 @@
+# 13장: 헬피 3.0의 근무표(Deployment)와 대표 내선 번호(Service)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helpy
+spec:
+  replicas: 3                      # 늘 3명 근무
+  selector:
+    matchLabels:
+      app: helpy                   # 이 이름표가 붙은 Pod를 내 식구로 센다
+  template:                        # 새 Pod를 찍어 낼 틀
+    metadata:
+      labels:
+        app: helpy
+    spec:
+      containers:
+        - name: helpy
+          image: helpy:3.0.0
+          ports:
+            - containerPort: 8000
+          env:
+            - name: REDIS_URL
+              value: redis://redis:6379/0                # Service 이름으로 부른다
+            - name: ANTHROPIC_BASE_URL
+              value: http://fake-claude:9000             # 연습 모드
+            - name: ANTHROPIC_API_KEY
+              value: practice                            # 14장에서 Secret으로 옮긴다
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helpy
+spec:
+  selector:
+    app: helpy                     # 이 이름표가 붙은 Pod들에게 나눠 준다
+  ports:
+    - port: 80                     # 클러스터 안에서 부르는 번호
+      targetPort: 8000             # Pod 안 헬피의 창구

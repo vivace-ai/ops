@@ -5,7 +5,7 @@ services:
     image: helpy:1.0.0              # 만든 이미지에 붙일 이름표
     ports:
       - "8000:8000"                 # 노트북에서 들어올 수 있는 창구는 헬피 하나뿐
-    env_file: .env                  # API 키 등은 띄울 때 건넨다
+    env_file: .env                  # API 키 등은 띄울 때 넘긴다
     environment:
       REDIS_URL: redis://redis:6379/0
     volumes:

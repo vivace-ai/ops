@@ -1,4 +1,4 @@
-# 20장: 헬피-옵스 1.0.0 이미지 설계도 (헬피와 같은 바탕, 같은 사용자 번호)
+# 20장: 헬피-옵스 1.0.0 이미지 설계도 (헬피와 같은 베이스 이미지, 같은 사용자 번호)
 FROM python:3.12-slim
 LABEL org.opencontainers.image.title="helpy-ops" \
       org.opencontainers.image.version="1.0.0"

@@ -26,7 +26,7 @@ client = anthropic.AsyncAnthropic(max_retries=2)
 
 
 def alert_text(alert):
-    """Alertmanager가 보낸 알람 하나를 Claude에게 건넬 글로 바꾼다."""
+    """Alertmanager가 보낸 알람 하나를 Claude에게 넘길 글로 바꾼다."""
     labels = ", ".join(f"{k}={v}" for k, v in alert["labels"].items())
     return (f"알람: {alert['labels'].get('alertname')} ({alert['status']})\n"
             f"요약: {alert['annotations'].get('summary', '')}\n"

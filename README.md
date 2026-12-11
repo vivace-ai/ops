@@ -52,7 +52,7 @@ pip install -r requirements.txt
 | 5 | Dockerfile로 헬피 포장하기 | `Dockerfile`, `.dockerignore` |
 | 6 | compose로 함께 띄우기 | `compose.yaml`, `store.py`(Redis) |
 | 7 | 좋은 이미지 만들기 | `Dockerfile`, `Dockerfile.multistage` |
-| 8 | 클라우드 첫걸음 | `budget.json`, `notifications.json` |
+| 8 | 클라우드 시작하기 | `budget.json`, `notifications.json` |
 | 9 | IAM: 사원증과 출입 권한 | `trust-ecs-tasks.json`, `read-helpy-secret.json` |
 | 10 | 헬피의 첫 주소 | `task-definition.json`, `Dockerfile` |
 | 11 | 배포 방법 고르기 | `prices.py`, `cost_compare.py` |
